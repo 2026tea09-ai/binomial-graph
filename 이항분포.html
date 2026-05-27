@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>이항분포의 정규분포 근사 시각화</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 20px;
+            background-color: #f9f9f9;
+            color: #333;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-around;
+            flex-wrap: wrap;
+            background: #ecf0f1;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 20px;
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 5px;
+        }
+        label {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        input[type="range"] {
+            width: 200px;
+        }
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            font-size: 1.1em;
+            margin-bottom: 20px;
+            padding: 10px;
+            background: #e8f4f8;
+            border-radius: 6px;
+            border-left: 5px solid #3498db;
+        }
+        .canvas-container {
+            position: relative;
+            height: 450px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>이항분포 $B(n, p)$의 정규분포 근사</h1>
+    
+    <div class="controls">
+        <div class="control-group">
+            <label for="n_slider">시행 횟수 ($n$): <span id="n_val">50</span></label>
+            <input type="range" id="n_slider" min="5" max="300" value="50" step="1">
+        </div>
+        <div class="control-group">
+            <label for="p_slider">성공 확률 ($p$): <span id="p_val">0.5</span></label>
+            <input type="range" id="p_slider" min="0.05" max="0.95" value="0.5" step="0.05">
+        </div>
+    </div>
+
+    <div class="stats">
+        <div>평균 ($m = np$): <span id="mean_val">25.00</span></div>
+        <div>표준편차 ($\sigma = \sqrt{npq}$): <span id="sd_val">3.54</span></div>
+    </div>
+
+    <div class="canvas-container">
+        <canvas id="distributionChart"></canvas>
+    </div>
+</div>
+
+<script>
+    // 팩토리얼 대용 Gamma 함수 기반의 로그 팩토리얼 (큰 n값에서 오버플로우 방지)
+    function logFactorial(n) {
+        let ans = 0;
+        for (let i = 1; i <= n; i++) {
+            ans += Math.log(i);
+        }
+        return ans;
+    }
+
+    // 이항분포 확률 질량 함수 (PMF) 계산: nCr * p^r * (1-p)^(n-r)
+    function binomialPMF(r, n, p) {
+        if (r < 0 || r > n) return 0;
+        const logBinomialCoeff = logFactorial(n) - logFactorial(r) - logFactorial(n - r);
+        const logProb = logBinomialCoeff + r * Math.log(p) + (n - r) * Math.log(1 - p);
+        return Math.exp(logProb);
+    }
+
+    // 정규분포 확률 밀도 함수 (PDF) 계산
+    function normalPDF(x, mean, sd) {
+        const exponent = -Math.pow(x - mean, 2) / (2 * Math.pow(sd, 2));
+        return (1 / (sd * Math.sqrt(2 * Math.PI))) * Math.exp(exponent);
+    }
+
+    // 전역 차트 인스턴스 변수
+    let myChart = null;
+
+    function updateChart() {
+        const n = parseInt(document.getElementById('n_slider').value);
+        const p = parseFloat(document.getElementById('p_slider').value);
+        const q = 1 - p;
+
+        // 이론적 평균 및 표준편차 계산
+        const mean = n * p;
+        const sd = Math.sqrt(n * p * q);
+
+        // 화면 텍스트 업데이트
+        document.getElementById('n_val').innerText = n;
+        document.getElementById('p_val').innerText = p.toFixed(2);
+        document.getElementById('mean_val').innerText = mean.toFixed(2);
+        document.getElementById('sd_val').innerText = sd.toFixed(2);
+
+        // 데이터 생성
+        const labels = [];
+        const binomialData = [];
+        const normalData = [];
+
+        // 차트가 너무 복잡해지지 않도록 평균 주변의 유의미한 범위만 렌더링 (6시그마 범위)
+        const start = Math.max(0, Math.floor(mean - 4 * sd));
+        const end = Math.min(n, Math.ceil(mean + 4 * sd));
+
+        for (let r = start; r <= end; r++) {
+            labels.push(r);
+            binomialData.push(binomialPMF(r, n, p));
+            normalData.push(normalPDF(r, mean, sd));
+        }
+
+        // 차트 그리기/업데이트
+        const ctx = document.getElementById('distributionChart').getContext('2d');
+        
+        if (myChart) {
+            myChart.data.labels = labels;
+            myChart.data.datasets[0].data = binomialData;
+            myChart.data.datasets[1].data = normalData;
+            myChart.update('none'); // 애니메이션 없이 빠르게 업데이트
+        } else {
+            myChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '이항분포 B(n, p) [막대]',
+                            data: binomialData,
+                            backgroundColor: 'rgba(54, 162, 235, 0.6)',
+                            borderColor: 'rgba(54, 162, 235, 1)',
+                            borderWidth: 1,
+                            barPercentage: 0.9,
+                            categoryPercentage: 1.0
+                        },
+                        {
+                            label: '정규분포 N(np, npq) [곡선]',
+                            data: normalData,
+                            type: 'line',
+                            borderColor: 'rgba(255, 99, 132, 1)',
+                            borderWidth: 2.5,
+                            pointRadius: 0, // 선만 깔끔하게 나오도록 점 제거
+                            fill: false,
+                            tension: 0.4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            title: { display: true, text: '성공 횟수 (x)' }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            title: { display: true, text: '확률 (Probability)' }
+                        }
+                    },
+                    plugins: {
+                        legend: { position: 'top' }
+                    }
+                }
+            });
+        }
+    }
+
+    // 슬라이더 이벤트 리스너 등록
+    document.getElementById('n_slider').addEventListener('input', updateChart);
+    document.getElementById('p_slider').addEventListener('input', updateChart);
+
+    // 초기 실행
+    updateChart();
+</script>
+
+</body>
+</html>
